@@ -117,8 +117,17 @@
   }
   .status-pill.tentative{ color:#92400e; border-color:#f3d9a4; background:#fff8ec; }
   .status-pill.confirmed{ color:#166534; border-color:#c8e6d3; background:#f2fbf5; }
-  .source-notes{ color:var(--muted); font-size:12px; max-width:320px; }
+  .source-notes{ color:var(--muted); font-size:12px; max-width:280px; }
+  .source-company{ font-size:12.5px; }
   .row-count{ font-size:12px; color:var(--muted); margin-bottom:10px; }
+  .add-cat-form{
+    display:flex; align-items:center; gap:6px; padding:5px 8px; border:1px dashed var(--line);
+    border-radius:8px; background:#fafaf9;
+  }
+  .add-cat-form input[type=text]{
+    padding:6px 8px; border:1px solid var(--line); border-radius:6px; font-size:12.5px; width:140px;
+  }
+  .add-cat-form input[type=color]{ width:24px; height:24px; border:none; padding:0; cursor:pointer; background:none; }
 
   /* Modal */
   .modal-backdrop{
@@ -154,7 +163,6 @@
 <body>
 
 <h1>Partners Commercial Cleaning — Event Calendar</h1>
-<div class="subtitle">July 2026 – June 2027 · Italic/striped chips = tentative "repeat?" events carried over from last year · Click any day to add an event · Click a chip to edit/delete</div>
 
 <div class="toolbar">
   <div class="tabs">
@@ -207,15 +215,11 @@
     </div>
     <div class="field">
       <label>Category</label>
-      <select id="fCategory">
-        <option value="boma">BOMA (gold)</option>
-        <option value="irem">IREM (pink)</option>
-        <option value="aafame">AAFAME (bright green)</option>
-        <option value="cba">CBA (orange)</option>
-        <option value="boat">Boat Day (yellow)</option>
-        <option value="ranch">Ranch / 7R / Retreat (brown)</option>
-        <option value="other">Other (blue)</option>
-      </select>
+      <select id="fCategory"></select>
+    </div>
+    <div class="field">
+      <label>Company hosted</label>
+      <input type="text" id="fCompany" placeholder="e.g. CBRE, Transwestern, JLL…">
     </div>
     <div class="field">
       <label>Notes</label>
@@ -236,7 +240,7 @@
 </div>
 
 <script>
-const CATS = {
+let CATS = {
   boma:   {label:'BOMA',    varName:'--boma'},
   irem:   {label:'IREM',    varName:'--irem'},
   aafame: {label:'AAFAME',  varName:'--aafame'},
@@ -246,63 +250,97 @@ const CATS = {
   other:  {label:'Other',   varName:'--other'},
 };
 
+function slugify(str){
+  const base = str.toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,'') || 'cat';
+  let key = base, n = 1;
+  while(CATS[key]){ key = base + '-' + (++n); }
+  return key;
+}
+
+function loadCustomCategories(){
+  const stored = localStorage.getItem('pcc_cal_custom_categories');
+  if(!stored) return;
+  JSON.parse(stored).forEach(c=>{
+    CATS[c.key] = {label:c.label, varName:c.varName, custom:true};
+    if(c.color) document.documentElement.style.setProperty(c.varName, c.color);
+  });
+}
+function saveCustomCategories(){
+  const custom = Object.entries(CATS)
+    .filter(([k,c])=>c.custom)
+    .map(([k,c])=>({key:k, label:c.label, varName:c.varName, color:getComputedStyle(document.documentElement).getPropertyValue(c.varName).trim()}));
+  localStorage.setItem('pcc_cal_custom_categories', JSON.stringify(custom));
+}
+function addCategory(name, colorHex){
+  name = name.trim();
+  if(!name) return;
+  const key = slugify(name);
+  const varName = '--cat-' + key;
+  CATS[key] = {label:name, varName, custom:true};
+  document.documentElement.style.setProperty(varName, colorHex);
+  saveCustomCategories();
+  saveColors();
+  renderLegend();
+  renderCalendar();
+}
+
 const DEFAULT_EVENTS = [
-  {id:'e1',  title:'Live Oak Happy Hour', start:'2026-07-15', end:null, cat:'other', notes:'', tentative:false},
-  {id:'e2',  title:'Haleigh Boat Day', start:'2026-07-18', end:null, cat:'boat', notes:'', tentative:false},
-  {id:'e3',  title:'Sean & Team Boat Day!', start:'2026-07-30', end:null, cat:'boat', notes:'', tentative:false},
+  {id:'e1',  title:'Live Oak Happy Hour', start:'2026-07-15', end:null, cat:'other', company:'', notes:'', tentative:false},
+  {id:'e2',  title:'Haleigh Boat Day', start:'2026-07-18', end:null, cat:'boat', company:'', notes:'', tentative:false},
+  {id:'e3',  title:'Sean & Team Boat Day!', start:'2026-07-30', end:null, cat:'boat', company:'', notes:'', tentative:false},
 
-  {id:'e4',  title:'BOMA Building Tour', start:'2026-08-06', end:null, cat:'boma', notes:'', tentative:false},
-  {id:'e5',  title:'IREM Luncheon', start:'2026-08-11', end:null, cat:'irem', notes:'', tentative:false},
-  {id:'e6',  title:'BOMA Luncheon', start:'2026-08-20', end:null, cat:'boma', notes:'', tentative:false},
-  {id:'e7',  title:'AAFAME Vendor Expo', start:'2026-08-25', end:null, cat:'aafame', notes:'', tentative:false},
-  {id:'e8',  title:'CBA Luncheon', start:'2026-08-26', end:null, cat:'cba', notes:'', tentative:false},
-  {id:'e9',  title:"Don Robert's Retirement", start:'2026-08-27', end:null, cat:'other', notes:'', tentative:false},
+  {id:'e4',  title:'BOMA Building Tour', start:'2026-08-06', end:null, cat:'boma', company:'', notes:'', tentative:false},
+  {id:'e5',  title:'IREM Luncheon', start:'2026-08-11', end:null, cat:'irem', company:'', notes:'', tentative:false},
+  {id:'e6',  title:'BOMA Luncheon', start:'2026-08-20', end:null, cat:'boma', company:'', notes:'', tentative:false},
+  {id:'e7',  title:'AAFAME Vendor Expo', start:'2026-08-25', end:null, cat:'aafame', company:'', notes:'', tentative:false},
+  {id:'e8',  title:'CBA Luncheon', start:'2026-08-26', end:null, cat:'cba', company:'', notes:'', tentative:false},
+  {id:'e9',  title:"Don Robert's Retirement", start:'2026-08-27', end:null, cat:'other', company:'', notes:'', tentative:false},
 
-  {id:'e10', title:'AAFAME Luncheon', start:'2026-09-14', end:null, cat:'aafame', notes:'', tentative:false},
-  {id:'e11', title:'BOMA Luncheon', start:'2026-09-17', end:null, cat:'boma', notes:'', tentative:false},
-  {id:'e12', title:'IREM Pinstacks (Sponsorship!?)', start:'2026-09-17', end:null, cat:'irem', notes:'', tentative:false},
-  {id:'e13', title:'Deep Tech Conference (sponsorship)', start:'2026-09-21', end:'2026-09-26', cat:'other', notes:'', tentative:false},
-  {id:'e14', title:'BOMA Women in Action (2025 WIA Reg Sponsor $3000)', start:'2026-09-24', end:null, cat:'boma', notes:'', tentative:false},
-  {id:'e15', title:'CBA Luncheon', start:'2026-09-30', end:null, cat:'cba', notes:'', tentative:false},
-  {id:'e16', title:'BOMA Highschool Career Day (WFD)', start:'2026-10-01', end:null, cat:'boma', notes:'Listed as "31 Sept" in source — Sept has only 30 days, moved to Oct 1. Verify.', tentative:false},
+  {id:'e10', title:'AAFAME Luncheon', start:'2026-09-14', end:null, cat:'aafame', company:'', notes:'', tentative:false},
+  {id:'e11', title:'BOMA Luncheon', start:'2026-09-17', end:null, cat:'boma', company:'', notes:'', tentative:false},
+  {id:'e12', title:'IREM Pinstacks (Sponsorship!?)', start:'2026-09-17', end:null, cat:'irem', company:'', notes:'', tentative:false},
+  {id:'e13', title:'Deep Tech Conference (sponsorship)', start:'2026-09-21', end:'2026-09-26', cat:'other', company:'', notes:'', tentative:false},
+  {id:'e14', title:'BOMA Women in Action (2025 WIA Reg Sponsor $3000)', start:'2026-09-24', end:null, cat:'boma', company:'', notes:'', tentative:false},
+  {id:'e15', title:'CBA Luncheon', start:'2026-09-30', end:null, cat:'cba', company:'', notes:'', tentative:false},
+  {id:'e16', title:'BOMA Highschool Career Day (WFD)', start:'2026-10-01', end:null, cat:'boma', company:'', notes:'Listed as "31 Sept" in source — Sept has only 30 days, moved to Oct 1. Verify.', tentative:false},
 
-  {id:'e17', title:'BOMA Luncheon', start:'2026-10-15', end:null, cat:'boma', notes:'', tentative:false},
-  {id:'e18', title:'CBA Vball / Cornhole Tournament', start:'2026-10-15', end:null, cat:'cba', notes:'', tentative:false},
-  {id:'e19', title:"Women's Retreat | 7R", start:'2026-10-16', end:'2026-10-18', cat:'ranch', notes:'', tentative:false},
-  {id:'e20', title:"Texas Motorplex (Men's)", start:'2026-10-17', end:null, cat:'other', notes:'', tentative:false},
+  {id:'e17', title:'BOMA Luncheon', start:'2026-10-15', end:null, cat:'boma', company:'', notes:'', tentative:false},
+  {id:'e18', title:'CBA Vball / Cornhole Tournament', start:'2026-10-15', end:null, cat:'cba', company:'', notes:'', tentative:false},
+  {id:'e19', title:"Women's Retreat | 7R", start:'2026-10-16', end:'2026-10-18', cat:'ranch', company:'', notes:'', tentative:false},
+  {id:'e20', title:"Texas Motorplex (Men's)", start:'2026-10-17', end:null, cat:'other', company:'', notes:'', tentative:false},
 
-  {id:'e21', title:'AAFAME Luncheon', start:'2026-11-11', end:null, cat:'aafame', notes:'', tentative:false},
-  {id:'e22', title:'CBA Luncheon', start:'2026-11-18', end:null, cat:'cba', notes:'', tentative:false},
-  {id:'e23', title:'IREM Board | 7R', start:'2026-11-01', end:null, cat:'irem', notes:'No specific date given ("November 2026") — placeholder on the 1st.', tentative:true},
+  {id:'e21', title:'AAFAME Luncheon', start:'2026-11-11', end:null, cat:'aafame', company:'', notes:'', tentative:false},
+  {id:'e22', title:'CBA Luncheon', start:'2026-11-18', end:null, cat:'cba', company:'', notes:'', tentative:false},
+  {id:'e23', title:'IREM Board | 7R', start:'2026-11-01', end:null, cat:'irem', company:'', notes:'No specific date given ("November 2026") — placeholder on the 1st.', tentative:true},
 
-  {id:'e24', title:'BOMA Holiday Luncheon (no sponsorship?)', start:'2026-12-03', end:null, cat:'boma', notes:'Source listed year as 2025 under the Dec 2026 header — corrected.', tentative:false},
-  {id:'e25', title:'Christmas Party | Arena Hall (Gibson St)', start:'2026-12-05', end:null, cat:'other', notes:'Source listed year as 2025 under the Dec 2026 header — corrected.', tentative:true},
-  {id:'e26', title:'IREM Holiday Luncheon', start:'2026-12-11', end:null, cat:'irem', notes:'', tentative:false},
-  {id:'e27', title:'Ravioli Deliveries', start:'2026-12-01', end:null, cat:'other', notes:'"1st week of December" in source — placeholder on Dec 1.', tentative:false},
+  {id:'e24', title:'BOMA Holiday Luncheon (no sponsorship?)', start:'2026-12-03', end:null, cat:'boma', company:'', notes:'Source listed year as 2025 under the Dec 2026 header — corrected.', tentative:false},
+  {id:'e25', title:'Christmas Party | Arena Hall (Gibson St)', start:'2026-12-05', end:null, cat:'other', company:'', notes:'Source listed year as 2025 under the Dec 2026 header — corrected.', tentative:true},
+  {id:'e26', title:'IREM Holiday Luncheon', start:'2026-12-11', end:null, cat:'irem', company:'', notes:'', tentative:false},
+  {id:'e27', title:'Ravioli Deliveries', start:'2026-12-01', end:null, cat:'other', company:'', notes:'"1st week of December" in source — placeholder on Dec 1.', tentative:false},
 
-  {id:'e28', title:'Market Leader | Commodore Perry', start:'2027-02-01', end:null, cat:'other', notes:'No specific date given ("February") — placeholder on the 1st.', tentative:true},
-  {id:'e29', title:"Valentine's Deliveries (Orchid and chocolates)", start:'2027-02-14', end:null, cat:'other', notes:'', tentative:false},
-  {id:'e30', title:'Live Oak | 7R', start:'2027-02-02', end:null, cat:'ranch', notes:'No specific date given ("February") — placeholder.', tentative:true},
+  {id:'e28', title:'Market Leader | Commodore Perry', start:'2027-02-01', end:null, cat:'other', company:'', notes:'No specific date given ("February") — placeholder on the 1st.', tentative:true},
+  {id:'e29', title:"Valentine's Deliveries (Orchid and chocolates)", start:'2027-02-14', end:null, cat:'other', company:'', notes:'', tentative:false},
+  {id:'e30', title:'Live Oak | 7R', start:'2027-02-02', end:null, cat:'ranch', company:'', notes:'No specific date given ("February") — placeholder.', tentative:true},
 
-  {id:'e31', title:'Cousins Supper Club | De Nada', start:'2027-03-01', end:null, cat:'other', notes:'No specific date given ("March") — placeholder.', tentative:true},
-  {id:'e32', title:'BOMA Golf', start:'2027-03-02', end:null, cat:'boma', notes:'No specific date given ("March") — placeholder.', tentative:true},
+  {id:'e31', title:'Cousins Supper Club | De Nada', start:'2027-03-01', end:null, cat:'other', company:'', notes:'No specific date given ("March") — placeholder.', tentative:true},
+  {id:'e32', title:'BOMA Golf', start:'2027-03-02', end:null, cat:'boma', company:'', notes:'No specific date given ("March") — placeholder.', tentative:true},
 
-  {id:'e33', title:'IREM Property Con Block Party | Uptown Sports Club', start:'2027-04-07', end:null, cat:'irem', notes:'', tentative:true},
-  {id:'e34', title:'BOMA SWR Conference | San Antonio (Hot Joy)', start:'2027-04-08', end:null, cat:'boma', notes:'', tentative:true},
-  {id:'e35', title:'Oak Point (Spring Ranch)', start:'2027-04-09', end:'2027-04-10', cat:'ranch', notes:'', tentative:true},
-  {id:'e36', title:'Endeavor', start:'2027-04-16', end:'2027-04-18', cat:'other', notes:'', tentative:true},
-  {id:'e37', title:'IREM Trends | Brazos Hall', start:'2027-04-28', end:null, cat:'irem', notes:'', tentative:true},
-  {id:'e38', title:'Brandywine Supper Club | Headliners Club', start:'2027-04-30', end:null, cat:'other', notes:'', tentative:true},
+  {id:'e33', title:'IREM Property Con Block Party | Uptown Sports Club', start:'2027-04-07', end:null, cat:'irem', company:'', notes:'', tentative:true},
+  {id:'e34', title:'BOMA SWR Conference | San Antonio (Hot Joy)', start:'2027-04-08', end:null, cat:'boma', company:'', notes:'', tentative:true},
+  {id:'e35', title:'Oak Point (Spring Ranch)', start:'2027-04-09', end:'2027-04-10', cat:'ranch', company:'', notes:'', tentative:true},
+  {id:'e36', title:'Endeavor', start:'2027-04-16', end:'2027-04-18', cat:'other', company:'', notes:'', tentative:true},
+  {id:'e37', title:'IREM Trends | Brazos Hall', start:'2027-04-28', end:null, cat:'irem', company:'', notes:'', tentative:true},
+  {id:'e38', title:'Brandywine Supper Club | Headliners Club', start:'2027-04-30', end:null, cat:'other', company:'', notes:'', tentative:true},
 
-  {id:'e39', title:'AAFAME Chili Slam | Travis County Expo Center', start:'2027-05-08', end:null, cat:'aafame', notes:'', tentative:true},
-  {id:'e40', title:'CBRE Cares | Top Golf', start:'2027-05-13', end:null, cat:'other', notes:'', tentative:true},
-  {id:'e41', title:'Stream', start:'2027-05-14', end:'2027-05-16', cat:'other', notes:'', tentative:true},
-  {id:'e42', title:'Riverside Team Happy Hour | Ema @ Domain', start:'2027-05-21', end:null, cat:'other', notes:'', tentative:true},
+  {id:'e39', title:'AAFAME Chili Slam | Travis County Expo Center', start:'2027-05-08', end:null, cat:'aafame', company:'', notes:'', tentative:true},
+  {id:'e40', title:'CBRE Cares | Top Golf', start:'2027-05-13', end:null, cat:'other', company:'', notes:'', tentative:true},
+  {id:'e41', title:'Stream', start:'2027-05-14', end:'2027-05-16', cat:'other', company:'', notes:'', tentative:true},
+  {id:'e42', title:'Riverside Team Happy Hour | Ema @ Domain', start:'2027-05-21', end:null, cat:'other', company:'', notes:'', tentative:true},
 
-  {id:'e43', title:'Theology on the Rocks | Arena Hall (Gibson St)', start:'2027-06-02', end:null, cat:'other', notes:'', tentative:true},
-  {id:'e44', title:'Kilroy Boat Day', start:'2027-06-03', end:null, cat:'boat', notes:'', tentative:true},
-  {id:'e45', title:'Summer Happy Hour | De Nada (OG)', start:'2027-06-11', end:null, cat:'other', notes:'', tentative:true},
-  {id:'e46', title:'Transwestern Young Prof Kickboxing Class', start:'2027-06-25', end:null, cat:'other', notes:'', tentative:true},
+  {id:'e43', title:'Theology on the Rocks | Arena Hall (Gibson St)', start:'2027-06-02', end:null, cat:'other', company:'', notes:'', tentative:true},
+  {id:'e44', title:'Kilroy Boat Day', start:'2027-06-03', end:null, cat:'boat', company:'', notes:'', tentative:true},
+  {id:'e45', title:'Summer Happy Hour | De Nada (OG)', start:'2027-06-11', end:null, cat:'other', company:'', notes:'', tentative:true},
+  {id:'e46', title:'Transwestern Young Prof Kickboxing Class', start:'2027-06-25', end:null, cat:'other', company:'', notes:'', tentative:true},
 ];
 
 const HOLIDAYS = [
@@ -343,10 +381,12 @@ let addPrefillDate = null;
 let activeView = 0;
 let sourceSearch = '';
 let sourceCatFilter = 'all';
+let sourceSortBy = 'date';
 
 function loadState(){
   const storedEvents = localStorage.getItem('pcc_cal_events');
   events = storedEvents ? JSON.parse(storedEvents) : JSON.parse(JSON.stringify(DEFAULT_EVENTS));
+  events.forEach(ev=>{ if(ev.company===undefined) ev.company=''; });
   const storedIdeas = localStorage.getItem('pcc_cal_ideas');
   ideas = storedIdeas ? JSON.parse(storedIdeas) : [...DEFAULT_IDEAS];
   const storedColors = localStorage.getItem('pcc_cal_colors');
@@ -463,11 +503,21 @@ function buildSourceView(container){
   const toolbar = document.createElement('div');
   toolbar.className='source-toolbar';
   toolbar.innerHTML =
-    '<input type="text" id="sourceSearchInput" placeholder="Search events or notes…">' +
+    '<input type="text" id="sourceSearchInput" placeholder="Search events, company, or notes…">' +
     '<select id="sourceCatSelect"><option value="all">All categories</option>' +
     Object.entries(CATS).map(([k,c])=>`<option value="${k}">${c.label}</option>`).join('') +
     '</select>' +
-    '<button class="action" id="sourceAddBtn">+ Add event</button>';
+    '<select id="sourceSortSelect">' +
+      '<option value="date">Sort: Date</option>' +
+      '<option value="category">Sort: Category</option>' +
+      '<option value="company">Sort: Company</option>' +
+    '</select>' +
+    '<button class="action" id="sourceAddBtn">+ Add event</button>' +
+    '<div class="add-cat-form">' +
+      '<input type="text" id="newCatName" placeholder="New category name">' +
+      '<input type="color" id="newCatColor" value="#3B82F6">' +
+      '<button class="action" id="newCatAddBtn">+ Add category</button>' +
+    '</div>';
   viewDiv.appendChild(toolbar);
 
   const countDiv = document.createElement('div');
@@ -476,7 +526,7 @@ function buildSourceView(container){
 
   const table = document.createElement('table');
   table.className='source-table';
-  table.innerHTML = '<thead><tr><th>Date</th><th>Event</th><th>Category</th><th>Status</th><th>Notes</th></tr></thead>';
+  table.innerHTML = '<thead><tr><th>Date</th><th>Event</th><th>Category</th><th>Company hosted</th><th>Status</th><th>Notes</th></tr></thead>';
   const tbody = document.createElement('tbody');
   table.appendChild(tbody);
   viewDiv.appendChild(table);
@@ -485,25 +535,44 @@ function buildSourceView(container){
 
   toolbar.querySelector('#sourceSearchInput').value = sourceSearch;
   toolbar.querySelector('#sourceCatSelect').value = sourceCatFilter;
+  toolbar.querySelector('#sourceSortSelect').value = sourceSortBy;
 
   function refreshRows(){
     const search = sourceSearch.toLowerCase();
     const filtered = events.filter(ev=>{
-      const matchesSearch = !search || ev.title.toLowerCase().includes(search) || (ev.notes||'').toLowerCase().includes(search);
+      const matchesSearch = !search || ev.title.toLowerCase().includes(search) ||
+        (ev.notes||'').toLowerCase().includes(search) || (ev.company||'').toLowerCase().includes(search);
       const matchesCat = sourceCatFilter==='all' || ev.cat===sourceCatFilter;
       return matchesSearch && matchesCat;
-    }).sort((a,b)=> a.start.localeCompare(b.start));
+    });
+
+    filtered.sort((a,b)=>{
+      if(sourceSortBy==='category'){
+        const la = CATS[a.cat] ? CATS[a.cat].label : '';
+        const lb = CATS[b.cat] ? CATS[b.cat].label : '';
+        return la.localeCompare(lb) || a.start.localeCompare(b.start);
+      }
+      if(sourceSortBy==='company'){
+        const ca = a.company || '';
+        const cb = b.company || '';
+        if(!ca && cb) return 1;
+        if(ca && !cb) return -1;
+        return ca.localeCompare(cb) || a.start.localeCompare(b.start);
+      }
+      return a.start.localeCompare(b.start);
+    });
 
     countDiv.textContent = filtered.length + ' of ' + events.length + ' events';
     tbody.innerHTML = '';
     filtered.forEach(ev=>{
       const tr = document.createElement('tr');
       if(ev.tentative) tr.className='tentative-row';
-      const cat = CATS[ev.cat];
+      const cat = CATS[ev.cat] || {label:'—', varName:'--other'};
       tr.innerHTML =
         `<td>${formatDateRange(ev)}</td>` +
         `<td class="ev-title">${ev.title}</td>` +
         `<td><span class="cat-badge" style="background:var(${cat.varName})">${cat.label}</span></td>` +
+        `<td class="source-company">${ev.company ? ev.company : '—'}</td>` +
         `<td><span class="status-pill ${ev.tentative?'tentative':'confirmed'}">${ev.tentative?'Tentative':'Confirmed'}</span></td>` +
         `<td class="source-notes">${ev.notes ? ev.notes : '—'}</td>`;
       tr.addEventListener('click', ()=> openModal(ev.id));
@@ -519,7 +588,19 @@ function buildSourceView(container){
     sourceCatFilter = e.target.value;
     refreshRows();
   });
+  toolbar.querySelector('#sourceSortSelect').addEventListener('change', (e)=>{
+    sourceSortBy = e.target.value;
+    refreshRows();
+  });
   toolbar.querySelector('#sourceAddBtn').addEventListener('click', ()=> openModal(null, null));
+  toolbar.querySelector('#newCatAddBtn').addEventListener('click', ()=>{
+    const nameInput = toolbar.querySelector('#newCatName');
+    const colorInput = toolbar.querySelector('#newCatColor');
+    const name = nameInput.value.trim();
+    if(!name){ alert('Enter a category name first.'); return; }
+    addCategory(name, colorInput.value);
+    nameInput.value = '';
+  });
 
   refreshRows();
 }
@@ -602,8 +683,16 @@ function renderIdeas(){
   });
 }
 
+function populateCategorySelect(){
+  const sel = document.getElementById('fCategory');
+  const current = sel.value;
+  sel.innerHTML = Object.entries(CATS).map(([k,c])=>`<option value="${k}">${c.label}</option>`).join('');
+  if(current && CATS[current]) sel.value = current;
+}
+
 function openModal(id, prefillDate){
   editingId = id;
+  populateCategorySelect();
   const backdrop = document.getElementById('modalBackdrop');
   const deleteBtn = document.getElementById('deleteBtn');
   if(id){
@@ -613,6 +702,7 @@ function openModal(id, prefillDate){
     document.getElementById('fStart').value = ev.start;
     document.getElementById('fEnd').value = ev.end || '';
     document.getElementById('fCategory').value = ev.cat;
+    document.getElementById('fCompany').value = ev.company || '';
     document.getElementById('fNotes').value = ev.notes || '';
     document.getElementById('fTentative').checked = !!ev.tentative;
     deleteBtn.style.display='inline-block';
@@ -622,6 +712,7 @@ function openModal(id, prefillDate){
     document.getElementById('fStart').value = prefillDate || '';
     document.getElementById('fEnd').value = '';
     document.getElementById('fCategory').value = 'other';
+    document.getElementById('fCompany').value = '';
     document.getElementById('fNotes').value = '';
     document.getElementById('fTentative').checked = false;
     deleteBtn.style.display='none';
@@ -643,13 +734,14 @@ document.getElementById('saveBtn').addEventListener('click', ()=>{
   if(!title || !start){ alert('Please enter at least a title and start date.'); return; }
   const end = document.getElementById('fEnd').value || null;
   const cat = document.getElementById('fCategory').value;
+  const company = document.getElementById('fCompany').value.trim();
   const notes = document.getElementById('fNotes').value.trim();
   const tentative = document.getElementById('fTentative').checked;
   if(editingId){
     const ev = events.find(e=>e.id===editingId);
-    Object.assign(ev, {title, start, end, cat, notes, tentative});
+    Object.assign(ev, {title, start, end, cat, company, notes, tentative});
   } else {
-    events.push({id:'u'+Date.now(), title, start, end, cat, notes, tentative});
+    events.push({id:'u'+Date.now(), title, start, end, cat, company, notes, tentative});
   }
   saveEvents();
   renderCalendar();
@@ -695,7 +787,9 @@ document.querySelectorAll('.tab-btn').forEach(btn=>{
   });
 });
 
+loadCustomCategories();
 loadState();
+populateCategorySelect();
 renderLegend();
 renderCalendar();
 renderIdeas();
